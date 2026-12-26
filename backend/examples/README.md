@@ -1,6 +1,6 @@
 # IEAP Backend Examples and Reference Implementations
 
-This directory contains reference implementations, tutorials, and alternative entry points for the Intelligent Enterprise Automation Platform (IEAP).
+This directory contains reference implementations, tutorials, and alternative entry points for the Intelligent Automation Platform (IEAP).
 
 ## Directory Structure
 

@@ -1,4 +1,4 @@
-# 🚀 IEAP - Intelligent Enterprise Automation Platform
+# 🚀 IEAP - Intelligent Automation Platform
 
 <div align="center">
 
@@ -8,7 +8,7 @@
 ![React](https://img.shields.io/badge/react-18+-blue.svg)
 ![License](https://img.shields.io/badge/license-MIT-blue.svg)
 
-**Enterprise-grade AI-powered automation platform for intelligent decision making, ML model deployment, and autonomous business operations.**
+**AI-powered automation platform for intelligent decision making, ML model deployment, and autonomous business operations.**
 
 </div>
 
@@ -33,7 +33,7 @@ This repository serves as a monorepo for the IEAP project, housing both the **Fa
 - 🤖 **Machine Learning & AI**: 8+ pre-built models, versioned model registry, A/B testing, and native AI explainability (SHAP & LIME).
 - 🔄 **Autonomous Operations**: Multi-agent orchestrator, automated decision-making engine, and real-time data streaming pipelines.
 - 🔌 **Extensible Architecture**: Fully featured plugin system, high-throughput batch processing, and event-driven architecture.
-- 🔒 **Enterprise-Ready**: Complete RBAC, secure API management, GraphQL + WebSockets, advanced rate limiting, and robust telemetry built-in.
+- 🔒 **Production-Ready**: Complete RBAC, secure API management, GraphQL + WebSockets, advanced rate limiting, and robust telemetry built-in.
 
 ---
 
@@ -139,4 +139,4 @@ To see what has changed in recent versions, please check our [CHANGELOG](backend
 
 This project is licensed under the MIT License - see the [LICENSE](backend/LICENSE) file for details.
 
-For enterprise support, bug reports, and feature requests, please [open an issue](../../issues) or contact the core maintainers.
+For support, bug reports, and feature requests, please [open an issue](../../issues) or contact the core maintainers.

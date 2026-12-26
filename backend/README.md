@@ -1,4 +1,4 @@
-# 🚀 IEAP - Intelligent Enterprise Automation Platform
+# 🚀 IEAP - Intelligent Automation Platform
 
 <div align="center">
 
@@ -8,7 +8,7 @@
 ![Build](https://img.shields.io/badge/build-passing-brightgreen.svg)
 ![Coverage](https://img.shields.io/badge/coverage-85%25-green.svg)
 
-**Enterprise-grade AI-powered automation platform for intelligent decision making, ML model deployment, and autonomous business operations.**
+**AI-powered automation platform for intelligent decision making, ML model deployment, and autonomous business operations.**
 
 [Features](#-features) • [Architecture](#-architecture) • [Quick Start](#-quick-start) • [API Docs](#-api-documentation) • [Deployment](#-deployment)
 
@@ -48,7 +48,7 @@
 - **Real-time Pipelines**: Stream processing for real-time data transformation
 - **Task Queue**: Distributed task processing with Celery
 
-### 🔒 Enterprise Security
+### 🔒 Security
 - **JWT & OAuth2 Authentication**: Secure token-based authentication
 - **Role-Based Access Control (RBAC)**: Fine-grained permission management
 - **API Key Management**: Secure API access for external integrations

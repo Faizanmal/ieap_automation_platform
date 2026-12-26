@@ -1,14 +1,14 @@
 [project]
 name = "ieap"
 version = "1.0.0"
-description = "Intelligent Enterprise Automation Platform"
+description = "Intelligent Automation Platform"
 readme = "README.md"
 requires-python = ">=3.11"
 license = {text = "MIT"}
 authors = [
     {name = "IEAP Team", email = "team@ieap.example.com"}
 ]
-keywords = ["automation", "machine-learning", "enterprise", "ai", "ml-ops"]
+keywords = ["automation", "machine-learning", "ai", "ml-ops"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
