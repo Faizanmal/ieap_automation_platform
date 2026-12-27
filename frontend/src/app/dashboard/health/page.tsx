@@ -341,8 +341,8 @@ export default function HealthPage() {
                 <YAxis domain={[0, MOCK_PERCENT_100]} className="text-xs" />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: "hsl(var(--card))",
-                    border: "1px solid hsl(var(--border))",
+                    backgroundColor: "var(--card)",
+                    border: "1px solid var(--border)",
                     borderRadius: "8px",
                   }}
                   formatter={(value) => [`${value}%`, "CPU"]}
@@ -379,8 +379,8 @@ export default function HealthPage() {
                 <YAxis domain={[0, MOCK_PERCENT_100]} className="text-xs" />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: "hsl(var(--card))",
-                    border: "1px solid hsl(var(--border))",
+                    backgroundColor: "var(--card)",
+                    border: "1px solid var(--border)",
                     borderRadius: "8px",
                   }}
                   formatter={(value) => [`${value}%`, "Memory"]}
@@ -413,8 +413,8 @@ export default function HealthPage() {
               <YAxis yAxisId="right" orientation="right" className="text-xs" />
               <Tooltip
                 contentStyle={{
-                  backgroundColor: "hsl(var(--card))",
-                  border: "1px solid hsl(var(--border))",
+                  backgroundColor: "var(--card)",
+                  border: "1px solid var(--border)",
                   borderRadius: "8px",
                 }}
               />

@@ -74,7 +74,7 @@ export default function PredictionsPage() {
   const [activeTab, setActiveTab] = useState("single");
   const [singlePredictionInput, setSinglePredictionInput] = useState("");
   const [batchInput, setBatchInput] = useState("");
-  const [selectedModel, setSelectedModel] = useState("anomaly_detection");
+  const [selectedModel, setSelectedModel] = useState("");
   const [predictionResult, setPredictionResult] = useState<PredictionResult | null>(null);
   const [batchResults, setBatchResults] = useState<PredictionResult[] | null>(null);
 
@@ -235,7 +235,9 @@ export default function PredictionsPage() {
             </div>
             <div className="p-4 bg-muted/50 rounded-lg">
               <p className="text-sm text-muted-foreground">Model</p>
-              <p className="text-lg font-medium">{predictionResult.model_id}</p>
+              <p className="text-lg font-medium truncate">
+                {models.find((m) => m.id === predictionResult.model_id)?.name || predictionResult.model_id}
+              </p>
             </div>
           </div>
           <div className="p-4 bg-muted/50 rounded-lg">
@@ -615,8 +617,8 @@ export default function PredictionsPage() {
               <YAxis className="text-xs" />
               <Tooltip
                 contentStyle={{
-                  backgroundColor: "hsl(var(--card))",
-                  border: "1px solid hsl(var(--border))",
+                  backgroundColor: "var(--card)",
+                  border: "1px solid var(--border)",
                   borderRadius: "8px",
                 }}
               />

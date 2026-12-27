@@ -287,6 +287,13 @@ Enterprise-grade automation platform providing:
     except ImportError as e:
         logger.warning(f"Admin router not available: {e}")
 
+    # Mount WebSocket router if available
+    try:
+        from .websocket import websocket_router
+        app.include_router(websocket_router)
+    except ImportError as e:
+        logger.warning(f"WebSocket router not available: {e}")
+
     # Root endpoint
     @app.get("/", tags=["Root"])
     async def root():

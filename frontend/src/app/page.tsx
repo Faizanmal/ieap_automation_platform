@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Brain, Zap, GitBranch, BarChart3, Shield, ArrowRight, CheckCircle2 } from "lucide-react";
+import { Brain, Zap, GitBranch, BarChart3, Shield, Cpu, ArrowRight, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 const features = [
@@ -27,6 +27,11 @@ const features = [
     icon: Shield,
     title: "Enterprise Security",
     description: "Bank-grade security with role-based access control",
+  },
+  {
+    icon: Cpu,
+    title: "Autonomous Decisions",
+    description: "Policy-driven AI decision engine with human-in-the-loop approvals",
   },
 ];
 
@@ -63,7 +68,7 @@ export default function Home() {
             </Button>
           </Link>
           <Link href="/register">
-            <Button className="bg-gradient-to-r from-purple-500 to-blue-600 hover:from-purple-600 hover:to-blue-700">
+            <Button className="bg-gradient-to-r from-purple-500 to-blue-600 hover:from-purple-600 hover:to-blue-700 text-white border-0">
               Get Started
             </Button>
           </Link>
@@ -95,13 +100,13 @@ export default function Home() {
 
         <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
           <Link href="/register">
-            <Button size="lg" className="bg-gradient-to-r from-purple-500 to-blue-600 hover:from-purple-600 hover:to-blue-700 text-lg px-8 py-6">
+            <Button size="lg" className="bg-gradient-to-r from-purple-500 to-blue-600 hover:from-purple-600 hover:to-blue-700 text-white border-0 text-lg px-8 py-6">
               Start Free Trial
               <ArrowRight className="ml-2 h-5 w-5" />
             </Button>
           </Link>
           <Link href="/dashboard">
-            <Button size="lg" variant="outline" className="text-lg px-8 py-6 border-white/20 text-white hover:bg-white/10">
+            <Button size="lg" variant="outline" className="text-lg px-8 py-6 bg-transparent border-white/30 text-white hover:bg-white/10 hover:text-white">
               View Dashboard
             </Button>
           </Link>
@@ -186,7 +191,7 @@ export default function Home() {
           Start your free trial today and see how IEAP can transform your enterprise automation.
         </p>
         <Link href="/register">
-          <Button size="lg" className="bg-gradient-to-r from-purple-500 to-blue-600 hover:from-purple-600 hover:to-blue-700 text-lg px-8 py-6">
+          <Button size="lg" className="bg-gradient-to-r from-purple-500 to-blue-600 hover:from-purple-600 hover:to-blue-700 text-white border-0 text-lg px-8 py-6">
             Start Free Trial
             <ArrowRight className="ml-2 h-5 w-5" />
           </Button>
@@ -198,7 +203,7 @@ export default function Home() {
         <div className="max-w-7xl mx-auto px-6 flex flex-col md:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-2">
             <Brain className="h-5 w-5 text-white/60" />
-            <span className="text-white/60 text-sm">© 2024 IEAP. All rights reserved.</span>
+            <span className="text-white/60 text-sm">© 2026 IEAP. All rights reserved.</span>
           </div>
           <div className="flex items-center gap-6 text-sm text-white/60">
             <Link href="/terms" className="hover:text-white">Terms</Link>

@@ -284,8 +284,8 @@ export default function DashboardPage() {
                 <YAxis className="text-xs" />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: "hsl(var(--card))",
-                    border: "1px solid hsl(var(--border))",
+                    backgroundColor: "var(--card)",
+                    border: "1px solid var(--border)",
                     borderRadius: BORDER_RADIUS_PX,
                   }}
                 />
@@ -326,8 +326,8 @@ export default function DashboardPage() {
                 </Pie>
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: "hsl(var(--card))",
-                    border: "1px solid hsl(var(--border))",
+                    backgroundColor: "var(--card)",
+                    border: "1px solid var(--border)",
                     borderRadius: BORDER_RADIUS_PX,
                   }}
                 />
@@ -361,8 +361,8 @@ export default function DashboardPage() {
                 <YAxis dataKey="name" type="category" width={Y_AXIS_WIDTH} className="text-xs" />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: "hsl(var(--card))",
-                    border: "1px solid hsl(var(--border))",
+                    backgroundColor: "var(--card)",
+                    border: "1px solid var(--border)",
                     borderRadius: BORDER_RADIUS_PX,
                   }}
                 />

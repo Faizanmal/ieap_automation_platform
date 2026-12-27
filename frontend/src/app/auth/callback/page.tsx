@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useAuthStore } from "@/lib/stores";
 import { authApi } from "@/lib/api";
@@ -11,8 +11,14 @@ import { toast } from "sonner";
 export default function AuthCallbackPage() {
   const router = useRouter();
   const { setAuth } = useAuthStore();
+  const hasHandledRef = useRef(false);
 
   useEffect(() => {
+    if (hasHandledRef.current) {
+      return;
+    }
+    hasHandledRef.current = true;
+
     const handleCallback = async () => {
       try {
         // Get tokens from URL hash

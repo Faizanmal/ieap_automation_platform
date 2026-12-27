@@ -331,8 +331,8 @@ export default function AdminDashboardPage() {
                     <YAxis yAxisId="right" orientation="right" className="text-xs" />
                     <Tooltip
                       contentStyle={{
-                        backgroundColor: "hsl(var(--background))",
-                        border: "1px solid hsl(var(--border))",
+                        backgroundColor: "var(--background)",
+                        border: "1px solid var(--border)",
                       }}
                     />
                     <Area

@@ -412,11 +412,20 @@ export default function ModelsPage() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">
-              {models.length > 0
-                ? formatPercentage(
-                  models.reduce((sum, m) => sum + (m.metrics?.accuracy || 0), 0) / models.length
-                )
-                : "N/A"}
+              {(() => {
+                const withAccuracy = models.filter(
+                  (m) => typeof m.metrics?.accuracy === "number"
+                );
+                if (withAccuracy.length === 0) {
+                  return "N/A";
+                }
+                const avg =
+                  withAccuracy.reduce(
+                    (sum, m) => sum + (m.metrics?.accuracy ?? 0),
+                    0
+                  ) / withAccuracy.length;
+                return formatPercentage(avg);
+              })()}
             </div>
           </CardContent>
         </Card>
@@ -590,8 +599,8 @@ export default function ModelsPage() {
                     <YAxis className="text-xs" domain={[MOCK_ACCURACY, MOCK_PRECISION]} />
                     <Tooltip
                       contentStyle={{
-                        backgroundColor: "hsl(var(--card))",
-                        border: "1px solid hsl(var(--border))",
+                        backgroundColor: "var(--card)",
+                        border: "1px solid var(--border)",
                         borderRadius: "8px",
                       }}
                     />

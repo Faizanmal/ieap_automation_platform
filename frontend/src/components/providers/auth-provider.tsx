@@ -26,7 +26,13 @@ export function AuthProvider({ children }: AuthProviderProps) {
     if (!mounted || isLoading) {return;}
 
     const isAuthRoute = AUTH_ROUTES.some(route => pathname.startsWith(route));
-    const isPublicRoute = pathname === '/' || pathname.startsWith('/auth/') || isAuthRoute;
+    const isPublicRoute =
+      pathname === '/' ||
+      pathname === '/terms' ||
+      pathname === '/privacy' ||
+      pathname === '/docs' ||
+      pathname.startsWith('/auth/') ||
+      isAuthRoute;
 
     if (!isAuthenticated && !isPublicRoute) {
       router.push('/login');

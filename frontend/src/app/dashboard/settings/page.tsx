@@ -53,13 +53,13 @@ export default function SettingsPage() {
 
   // Profile form state
   const [profile, setProfile] = useState({
-    username: user?.username || "johndoe",
-    email: user?.email || "john.doe@example.com",
-    fullName: user?.full_name || "John Doe",
-    bio: "Machine learning engineer working on enterprise automation solutions.",
-    company: "IEAP Technologies",
-    location: "San Francisco, CA",
-    timezone: "America/Los_Angeles",
+    username: user?.username || "",
+    email: user?.email || "",
+    fullName: user?.full_name || "",
+    bio: "",
+    company: "",
+    location: "",
+    timezone: "UTC",
   });
 
   // Notification settings

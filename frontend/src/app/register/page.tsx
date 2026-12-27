@@ -127,6 +127,7 @@ export default function RegisterPage() {
                 <Input
                   id="password"
                   type="password"
+                  autoComplete="new-password"
                   placeholder="••••••••"
                   value={formData.password}
                   onChange={(e: React.ChangeEvent<HTMLInputElement>) => setFormData({ ...formData, password: e.target.value })}
@@ -146,6 +147,7 @@ export default function RegisterPage() {
                 <Input
                   id="password2"
                   type="password"
+                  autoComplete="new-password"
                   placeholder="••••••••"
                   value={formData.password2}
                   onChange={(e: React.ChangeEvent<HTMLInputElement>) => setFormData({ ...formData, password2: e.target.value })}
@@ -157,7 +159,7 @@ export default function RegisterPage() {
             </div>
             <Button 
               type="submit" 
-              className="w-full bg-gradient-to-r from-purple-500 to-blue-600 hover:from-purple-600 hover:to-blue-700" 
+              className="w-full bg-gradient-to-r from-purple-500 to-blue-600 hover:from-purple-600 hover:to-blue-700 text-white border-0" 
               disabled={loading}
             >
               {loading ? (
