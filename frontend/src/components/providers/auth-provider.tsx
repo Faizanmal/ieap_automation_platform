@@ -8,7 +8,7 @@ interface AuthProviderProps {
   children: React.ReactNode;
 }
 
-const PUBLIC_ROUTES = ['/login', '/register', '/forgot-password', '/reset-password'];
+const AUTH_ROUTES = ['/login', '/register', '/forgot-password', '/reset-password'];
 
 export function AuthProvider({ children }: AuthProviderProps) {
   const router = useRouter();
@@ -25,11 +25,12 @@ export function AuthProvider({ children }: AuthProviderProps) {
   useEffect(() => {
     if (!mounted || isLoading) {return;}
 
-    const isPublicRoute = PUBLIC_ROUTES.some(route => pathname.startsWith(route));
+    const isAuthRoute = AUTH_ROUTES.some(route => pathname.startsWith(route));
+    const isPublicRoute = pathname === '/' || pathname.startsWith('/auth/') || isAuthRoute;
 
     if (!isAuthenticated && !isPublicRoute) {
       router.push('/login');
-    } else if (isAuthenticated && isPublicRoute) {
+    } else if (isAuthenticated && isAuthRoute) {
       router.push('/dashboard');
     }
   }, [isAuthenticated, isLoading, mounted, pathname, router]);

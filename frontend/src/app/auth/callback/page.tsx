@@ -26,11 +26,9 @@ export default function AuthCallbackPage() {
           throw new Error("Missing tokens in callback");
         }
 
-        // Set tokens temporarily to make authenticated request
-        localStorage.setItem('ieap-auth-storage', JSON.stringify({
-          state: { accessToken }
-        }));
-        
+        // Set tokens in Zustand store so apiClient attaches Authorization header
+        useAuthStore.getState().setTokens(accessToken, refreshToken);
+
         // Get user info
         const user = await authApi.me();
         

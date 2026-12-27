@@ -447,16 +447,36 @@ async def oauth_login(
     return RedirectResponse(url=auth_url)
 
 
+def _get_frontend_base_url() -> str:
+    """Resolve frontend base URL from FRONTEND_URL or CORS_ORIGINS."""
+    import os
+    from config import get_settings
+
+    explicit = os.environ.get("FRONTEND_URL", "").strip().rstrip("/")
+    if explicit:
+        return explicit
+
+    try:
+        for origin in get_settings().security.cors_origins:
+            if origin and origin != "*" and "*" not in origin:
+                return origin.rstrip("/")
+    except Exception:
+        pass
+
+    return "http://localhost:3000"
+
+
 async def oauth_callback(
     provider: str,
     code: str,
     state: str,
-    req: Request
+    req: Request,
+    db: AsyncSession,
 ):
     """
     Handle OAuth2 provider callback.
 
-    Exchanges authorization code for tokens and creates/logs in user.
+    Exchanges authorization code for tokens and creates/logs in user in PostgreSQL.
     """
     auth_manager = get_auth_manager()
     audit = get_audit_logger()
@@ -472,8 +492,14 @@ async def oauth_callback(
     if not client_ip:
         client_ip = req.client.host if req.client else "unknown"
 
-    # Exchange code for tokens using the exact callback URL without query parameters
-    redirect_uri = str(req.base_url).rstrip("/") + req.url.path
+    # Prefer configured redirect_uri (ensures https:// behind reverse proxy like Caddy)
+    provider_config = auth_manager.oauth2_handler.providers.get(provider, {})
+    redirect_uri = provider_config.get("redirect_uri")
+    if not redirect_uri:
+        proto = req.headers.get("X-Forwarded-Proto", req.url.scheme)
+        host = req.headers.get("Host", req.url.netloc)
+        redirect_uri = f"{proto}://{host}{req.url.path}"
+
     logger.debug(f"OAuth callback received code: {code}, state: {state}, redirect_uri: {redirect_uri}")
     try:
         tokens = await auth_manager.oauth2_handler.exchange_code(
@@ -500,7 +526,7 @@ async def oauth_callback(
     # Get user info from tokens
     user_info = tokens.get("user_info", {})
     email = user_info.get("email")
-    google_id = user_info.get("id")
+    google_id = user_info.get("id") or user_info.get("sub")
 
     if not email:
         raise HTTPException(
@@ -508,41 +534,62 @@ async def oauth_callback(
             detail="Email not provided by OAuth2 provider"
         )
 
-    # Check if user exists, create if not
-    user = None
-    for u in auth_manager._users.values():
-        if u.email == email:
-            user = u
-            break
+    # Lookup or create user in PostgreSQL
+    repo = UserRepository(db)
+    db_user = await repo.get_by_email(email)
 
-    if not user:
-        # Create new user from OAuth
+    if not db_user:
         username = email.split("@")[0]
-        # Ensure unique username
         counter = 1
         original_username = username
-        while any(u.username == username for u in auth_manager._users.values()):
+        while await repo.get_by_username(username):
             username = f"{original_username}{counter}"
             counter += 1
 
-        user = auth_manager.create_user(
+        # Generate a policy-compliant random password hash for OAuth-created accounts
+        random_pw = f"OAuth!{secrets.token_urlsafe(24)}9A"
+        hashed_pw = PasswordHasher().hash(random_pw)
+
+        db_user = await repo.create(
             email=email,
             username=username,
-            password=secrets.token_urlsafe(32),  # Random password for OAuth users
-            roles=["user"]
+            hashed_password=hashed_pw,
+            roles=["user"],
+            is_active=True,
+            is_verified=True,
+            last_login=datetime.now(UTC),
+            metadata_={"oauth_provider": provider, "oauth_id": google_id},
         )
-        # Mark as OAuth user
-        user.oauth_provider = provider
-        user.oauth_id = google_id
+    else:
+        await repo.update(db_user.id, last_login=datetime.now(UTC))
+
+    if not db_user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Account is disabled"
+        )
+
+    auth_user = AuthUser(
+        id=str(db_user.id),
+        email=db_user.email,
+        username=db_user.username,
+        hashed_password=db_user.hashed_password,
+        is_active=db_user.is_active,
+        is_verified=db_user.is_verified,
+        is_superuser=db_user.is_superuser,
+        roles=list(db_user.roles or ["user"]),
+        permissions=list(db_user.permissions or []),
+        tenant_id=db_user.tenant_id,
+    )
 
     # Generate tokens
-    access_token = auth_manager.jwt_handler.create_access_token(user)
-    refresh_token = auth_manager.jwt_handler.create_refresh_token(user)
+    access_token = auth_manager.jwt_handler.create_access_token(auth_user)
+    refresh_token = auth_manager.jwt_handler.create_refresh_token(auth_user)
 
     # Log successful OAuth login
     await audit.log_login(
-        user_id=user.id,
-        username=user.username,
+        user_id=auth_user.id,
+        username=auth_user.username,
         ip_address=client_ip,
         success=True
     )
@@ -562,7 +609,8 @@ async def oauth_callback_html(
     error: str | None = None,
     error_description: str | None = None,
     *,
-    req: Request
+    req: Request,
+    db: AsyncSession = Depends(get_db_session),
 ):
     """
     Handle OAuth2 provider callback and redirect to frontend.
@@ -570,26 +618,28 @@ async def oauth_callback_html(
     This endpoint handles the OAuth callback and redirects to the frontend
     with tokens in the URL hash for the SPA to handle.
     """
+    frontend_base = _get_frontend_base_url()
+
     if error:
         error_payload = error_description or error
         logger.error(
             f"OAuth2 provider returned error for {provider}: {error_payload}"
         )
-        redirect_url = f"http://localhost:3000/login?error={urllib.parse.quote_plus(error_payload)}"
+        redirect_url = f"{frontend_base}/login?error={urllib.parse.quote_plus(error_payload)}"
         return RedirectResponse(url=redirect_url)
 
     if not code or not state:
         logger.error("OAuth2 callback missing code or state")
         error_payload = "Missing OAuth2 code or state"
-        redirect_url = f"http://localhost:3000/login?error={urllib.parse.quote_plus(error_payload)}"
+        redirect_url = f"{frontend_base}/login?error={urllib.parse.quote_plus(error_payload)}"
         return RedirectResponse(url=redirect_url)
 
     try:
-        # Get tokens using the existing callback logic
-        token_response = await oauth_callback(provider, code, state, req)
+        # Get tokens using PostgreSQL-backed callback logic
+        token_response = await oauth_callback(provider, code, state, req, db)
 
         # Redirect to frontend with tokens in hash
-        frontend_url = "http://localhost:3000/auth/callback"
+        frontend_url = f"{frontend_base}/auth/callback"
         token_data = urllib.parse.urlencode({
             "access_token": token_response.access_token,
             "refresh_token": token_response.refresh_token,
@@ -601,7 +651,7 @@ async def oauth_callback_html(
     except HTTPException as e:
         logger.error(f"OAuth callback HTML redirect error: {e.detail}")
         error_message = str(e.detail)
-        redirect_url = f"http://localhost:3000/login?error={urllib.parse.quote_plus(error_message)}"
+        redirect_url = f"{frontend_base}/login?error={urllib.parse.quote_plus(error_message)}"
         return RedirectResponse(url=redirect_url)
 
 
