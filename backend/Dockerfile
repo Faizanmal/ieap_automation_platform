@@ -22,13 +22,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
-# Copy requirements
-COPY requirements.txt .
-COPY requirements-dev.txt* .
+# Copy requirements (defaults to lean production requirements; override with --build-arg REQUIREMENTS_FILE=requirements.txt for full GPU/ML)
+ARG REQUIREMENTS_FILE=requirements-prod.txt
+COPY requirements-prod.txt requirements.txt ./
+COPY requirements-dev.txt* ./
 
 # Install dependencies
-RUN pip install --upgrade pip setuptools wheel && \
-    pip install -r requirements.txt
+RUN pip install --no-cache-dir --upgrade pip setuptools wheel && \
+    pip install --no-cache-dir -r ${REQUIREMENTS_FILE}
 
 
 # ============================================================================
