@@ -23,7 +23,8 @@ export default function LoginPage() {
 
   const handleGoogleLogin = () => {
     // Redirect to backend OAuth endpoint
-    window.location.href = "http://localhost:8000/api/v1/auth/oauth/google";
+    const apiUrl = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/$/, "");
+    window.location.href = `${apiUrl}/api/v1/auth/oauth/google`;
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -37,11 +38,8 @@ export default function LoginPage() {
         password: formData.password,
       });
 
-      // Set tokens temporarily to make authenticated request
-      localStorage.setItem(
-        "ieap-auth-storage",
-        JSON.stringify({ state: { accessToken: tokens.access_token } })
-      );
+      // Set tokens in Zustand store so apiClient attaches Authorization header
+      useAuthStore.getState().setTokens(tokens.access_token, tokens.refresh_token);
 
       // Get user info
       const user = await authApi.me();
