@@ -401,9 +401,16 @@ class Settings(BaseSettings):
             "ENABLE_CSP": "enable_csp",
         }
 
+        import os
+
         for env_key, nested_key in legacy_mapping.items():
+            lower_key = env_key.lower()
             if env_key in values and nested_key not in security_values:
                 security_values[nested_key] = values.pop(env_key)
+            elif lower_key in values and nested_key not in security_values:
+                security_values[nested_key] = values.pop(lower_key)
+            elif env_key in os.environ and nested_key not in security_values:
+                security_values[nested_key] = os.environ[env_key]
 
         if security_values:
             values["security"] = security_values
