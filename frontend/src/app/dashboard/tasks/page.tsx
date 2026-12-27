@@ -76,6 +76,7 @@ import {
 } from "recharts";
 
 export default function TasksPage() {
+  const queryClient = useQueryClient();
   // Constants for magic numbers
   const ICON_SIZE_CLASS = "h-4 w-4";
   const DEFAULT_TASK_PROGRESS = 50;

@@ -49,7 +49,7 @@ export default function DashboardPage() {
   const PIE_OUTER_RADIUS = 100;
   const PIE_PADDING_ANGLE = 5;
   const Y_AXIS_WIDTH = 120;
-  const BAR_RADIUS = [0, 4, 4, 0];
+  const BAR_RADIUS: [number, number, number, number] = [0, 4, 4, 0];
   const STROKE_DASHARRAY = "3 3";
   const BORDER_RADIUS_PX = "8px";
   const PROGRESS_HEIGHT_CLASS = "h-2";

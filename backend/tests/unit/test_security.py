@@ -116,54 +116,53 @@ class TestJWTHandler:
             algorithm="HS256"
         )
 
-    def test_create_access_token(self, jwt_handler):
-        """Test creating access token."""
-        token = jwt_handler.create_access_token(
-            user_id="user123",
-            roles=["user"]
+    @pytest.fixture
+    def sample_user(self):
+        from security.authentication import User
+        return User(
+            id="user123",
+            email="user123@example.com",
+            username="user123",
+            hashed_password="hashed-test-password",
+            roles=["user", "admin"],
         )
+
+    def test_create_access_token(self, jwt_handler, sample_user):
+        """Test creating access token."""
+        token = jwt_handler.create_access_token(user=sample_user)
 
         assert token is not None
         assert isinstance(token, str)
 
-    def test_decode_valid_token(self, jwt_handler):
+    def test_decode_valid_token(self, jwt_handler, sample_user):
         """Test decoding valid token."""
-        token = jwt_handler.create_access_token(
-            user_id="user123",
-            roles=["user", "admin"]
-        )
+        token = jwt_handler.create_access_token(user=sample_user)
 
-        payload = jwt_handler.decode_token(token)
+        payload = jwt_handler.verify_token(token)
 
         assert payload is not None
-        assert payload.user_id == "user123"
-        assert "user" in payload.roles
-        assert "admin" in payload.roles
+        assert payload["sub"] == "user123"
+        assert "user" in payload["roles"]
+        assert "admin" in payload["roles"]
 
-    def test_decode_expired_token(self, jwt_handler):
-        """Test decoding expired token raises error."""
+    def test_decode_expired_token(self, jwt_handler, sample_user):
+        """Test decoding expired token returns None."""
         token = jwt_handler.create_access_token(
-            user_id="user123",
-            roles=["user"],
+            user=sample_user,
             expires_delta=timedelta(seconds=-1)
         )
 
-        payload = jwt_handler.decode_token(token)
+        payload = jwt_handler.verify_token(token)
         assert payload is None
 
     def test_decode_invalid_token(self, jwt_handler):
         """Test decoding invalid token returns None."""
-        payload = jwt_handler.decode_token("invalid-token")
+        payload = jwt_handler.verify_token("invalid-token")
         assert payload is None
 
-    def test_refresh_token_creation(self, jwt_handler):
+    def test_refresh_token_creation(self, jwt_handler, sample_user):
         """Test refresh token has longer expiry."""
-        access_token = jwt_handler.create_access_token(
-            user_id="user123",
-            roles=["user"]
-        )
-        refresh_token = jwt_handler.create_refresh_token(
-            user_id="user123"
-        )
+        access_token = jwt_handler.create_access_token(user=sample_user)
+        refresh_token = jwt_handler.create_refresh_token(user=sample_user)
 
         assert access_token != refresh_token

@@ -158,9 +158,13 @@ Enterprise-grade automation platform providing:
             # Initialize components
             logger.info("Initializing platform components...")
 
-            # You can initialize database connections, cache, etc. here
-            # await init_database()
-            # await init_cache()
+            # Initialize database connection
+            try:
+                from database.connection import init_database
+                await init_database()
+                logger.info("Database connection initialized")
+            except Exception as db_err:
+                logger.warning(f"Database initialization skipped/failed: {db_err}")
 
             logger.info("✅ IEAP API Gateway started successfully")
             yield
@@ -171,8 +175,11 @@ Enterprise-grade automation platform providing:
         finally:
             # Shutdown
             logger.info("🛑 Shutting down IEAP API Gateway...")
-            # await close_database()
-            # await close_cache()
+            try:
+                from database.connection import close_database
+                await close_database()
+            except Exception as db_err:
+                logger.warning(f"Database shutdown error: {db_err}")
             logger.info("✅ IEAP API Gateway shutdown complete")
 
     # Create FastAPI app
@@ -188,14 +195,16 @@ Enterprise-grade automation platform providing:
         **kwargs
     )
 
-    # Configure CORS
+    # Configure CORS from settings
+    try:
+        from config import get_settings
+        cors_origins = get_settings().security.cors_origins or ["http://localhost:3000"]
+    except Exception:
+        cors_origins = ["http://localhost:3000", "http://localhost:8000"]
+
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"] if debug else [
-            "http://localhost:3000",
-            "http://localhost:8000",
-            "https://*.ieap.io"
-        ],
+        allow_origins=cors_origins,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -270,6 +279,13 @@ Enterprise-grade automation platform providing:
 
     # Include routers
     app.include_router(api_router)
+
+    # Mount admin router if available
+    try:
+        from admin import admin_router
+        app.include_router(admin_router)
+    except ImportError as e:
+        logger.warning(f"Admin router not available: {e}")
 
     # Root endpoint
     @app.get("/", tags=["Root"])

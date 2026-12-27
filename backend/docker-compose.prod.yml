@@ -1,10 +1,9 @@
 # Production Docker Compose override
-# Usage: docker-compose -f docker-compose.yml -f docker-compose.prod.yml up -d
-
-version: '3.8'
+# Usage: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 
 services:
   api:
+    container_name: !reset null
     build:
       target: production
     environment:
@@ -25,6 +24,7 @@ services:
         max_attempts: 3
 
   worker:
+    container_name: !reset null
     build:
       target: worker
     deploy:

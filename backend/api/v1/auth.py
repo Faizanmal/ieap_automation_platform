@@ -14,9 +14,13 @@ import logging
 import secrets
 import urllib.parse
 
+from datetime import UTC, datetime
+
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import RedirectResponse
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from api.dependencies import get_db_session
 from api.schemas.auth import (
     APIKeyCreateRequest,
     APIKeyListItem,
@@ -27,8 +31,10 @@ from api.schemas.auth import (
     UserRegisterRequest,
     UserResponse,
 )
+from database.repositories import UserRepository
 from security.audit import get_audit_logger
-from security.authentication import TokenType, get_auth_manager
+from security.authentication import TokenType, User as AuthUser, get_auth_manager
+from security.encryption import PasswordHasher
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -40,48 +46,52 @@ logger = logging.getLogger(__name__)
     summary="Register new user",
     description="Create a new user account"
 )
-async def register(request: UserRegisterRequest):
+async def register(
+    request: UserRegisterRequest,
+    db: AsyncSession = Depends(get_db_session),
+):
     """
-    Register a new user.
-
-    - Creates user account
-    - Sends verification email (in production)
-    - Returns user details
+    Register a new user in PostgreSQL.
     """
+    repo = UserRepository(db)
 
-    auth_manager = get_auth_manager()
+    if await repo.get_by_email(request.email):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Email already registered"
+        )
+    if await repo.get_by_username(request.username):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Username already taken"
+        )
 
-    # Check if user already exists
-    for user in auth_manager._users.values():
-        if user.email == request.email:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Email already registered"
-            )
-        if user.username == request.username:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Username already taken"
-            )
+    hasher = PasswordHasher()
+    try:
+        hashed_pw = hasher.hash(request.password)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc)
+        )
 
-    # Create user
-    user = auth_manager.create_user(
+    db_user = await repo.create(
         email=request.email,
         username=request.username,
-        password=request.password,
-        roles=["user"]
+        hashed_password=hashed_pw,
+        roles=["user"],
+        is_active=True,
+        is_verified=False,
     )
 
-    # TODO: Send verification email
-
     return UserResponse(
-        id=user.id,
-        email=user.email,
-        username=user.username,
-        is_active=user.is_active,
-        is_verified=user.is_verified,
-        roles=user.roles,
-        created_at=user.created_at
+        id=str(db_user.id),
+        email=db_user.email,
+        username=db_user.username,
+        is_active=db_user.is_active,
+        is_verified=db_user.is_verified,
+        roles=list(db_user.roles or ["user"]),
+        created_at=db_user.created_at
     )
 
 
@@ -91,9 +101,13 @@ async def register(request: UserRegisterRequest):
     summary="User login",
     description="Authenticate user and return tokens"
 )
-async def login(request: LoginRequest, req: Request):
+async def login(
+    request: LoginRequest,
+    req: Request,
+    db: AsyncSession = Depends(get_db_session),
+):
     """
-    Authenticate user with email and password.
+    Authenticate user with email and password against PostgreSQL.
 
     Returns:
     - Access token (short-lived)
@@ -102,17 +116,24 @@ async def login(request: LoginRequest, req: Request):
 
     auth_manager = get_auth_manager()
     audit = get_audit_logger()
+    repo = UserRepository(db)
+    hasher = PasswordHasher()
 
     # Get client IP
     client_ip = req.headers.get("X-Forwarded-For", "").split(",")[0].strip()
     if not client_ip:
         client_ip = req.client.host if req.client else "unknown"
 
-    # Authenticate
-    user = auth_manager.authenticate_user(request.email, request.password)
+    # Lookup user in PostgreSQL
+    db_user = await repo.get_by_email(request.email)
+    valid_password = False
+    if db_user:
+        try:
+            valid_password = hasher.verify(request.password, db_user.hashed_password)
+        except Exception:
+            valid_password = False
 
-    if not user:
-        # Log failed login
+    if not db_user or not valid_password:
         await audit.log_login(
             user_id="unknown",
             username=request.email,
@@ -127,20 +148,35 @@ async def login(request: LoginRequest, req: Request):
             headers={"WWW-Authenticate": "Bearer"}
         )
 
-    if not user.is_active:
+    if not db_user.is_active:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Account is disabled"
         )
 
+    await repo.update(db_user.id, last_login=datetime.now(UTC))
+
+    auth_user = AuthUser(
+        id=str(db_user.id),
+        email=db_user.email,
+        username=db_user.username,
+        hashed_password=db_user.hashed_password,
+        is_active=db_user.is_active,
+        is_verified=db_user.is_verified,
+        is_superuser=db_user.is_superuser,
+        roles=list(db_user.roles or ["user"]),
+        permissions=list(db_user.permissions or []),
+        tenant_id=db_user.tenant_id,
+    )
+
     # Generate tokens
-    access_token = auth_manager.jwt_handler.create_access_token(user)
-    refresh_token = auth_manager.jwt_handler.create_refresh_token(user)
+    access_token = auth_manager.jwt_handler.create_access_token(auth_user)
+    refresh_token = auth_manager.jwt_handler.create_refresh_token(auth_user)
 
     # Log successful login
     await audit.log_login(
-        user_id=user.id,
-        username=user.username,
+        user_id=auth_user.id,
+        username=auth_user.username,
         ip_address=client_ip,
         success=True
     )
@@ -158,13 +194,12 @@ async def login(request: LoginRequest, req: Request):
     summary="Refresh tokens",
     description="Get new access token using refresh token"
 )
-async def refresh_token(request: RefreshTokenRequest):
+async def refresh_token(
+    request: RefreshTokenRequest,
+    db: AsyncSession = Depends(get_db_session),
+):
     """
     Refresh access token using a valid refresh token.
-
-    - Validates refresh token
-    - Issues new access and refresh tokens
-    - Revokes old refresh token (rotation)
     """
 
     auth_manager = get_auth_manager()
@@ -181,18 +216,31 @@ async def refresh_token(request: RefreshTokenRequest):
             detail="Invalid or expired refresh token"
         )
 
-    # Get user
-    user = auth_manager.get_user_by_id(payload.get("sub"))
-    if not user or not user.is_active:
+    # Get user from PostgreSQL
+    db_user = await UserRepository(db).get(payload.get("sub"))
+    if not db_user or not db_user.is_active:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found or inactive"
         )
 
+    auth_user = AuthUser(
+        id=str(db_user.id),
+        email=db_user.email,
+        username=db_user.username,
+        hashed_password=db_user.hashed_password,
+        is_active=db_user.is_active,
+        is_verified=db_user.is_verified,
+        is_superuser=db_user.is_superuser,
+        roles=list(db_user.roles or ["user"]),
+        permissions=list(db_user.permissions or []),
+        tenant_id=db_user.tenant_id,
+    )
+
     # Generate new tokens
     tokens = auth_manager.jwt_handler.refresh_access_token(
         request.refresh_token,
-        user
+        auth_user
     )
 
     if not tokens:

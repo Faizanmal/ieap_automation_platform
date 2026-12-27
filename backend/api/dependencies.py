@@ -43,24 +43,67 @@ async def get_api_key(
     return api_key
 
 
+async def get_db_session():
+    """
+    Get async PostgreSQL database session.
+    """
+    from database.connection import get_async_session
+
+    async for session in get_async_session():
+        yield session
+
+
 async def get_current_user(
     token: str | None = Depends(get_token),
-    api_key: str | None = Depends(get_api_key)
+    api_key: str | None = Depends(get_api_key),
+    db = Depends(get_db_session),
 ):
     """
-    Get current authenticated user from token or API key.
-    
+    Get current authenticated user from JWT token or API key.
+
+    Checks PostgreSQL first, falling back to in-memory AuthManager if needed.
     Returns user object or raises 401 if not authenticated.
     """
-    from security.authentication import TokenType, get_auth_manager, verify_token
+    from security.authentication import TokenType, User as AuthUser, get_auth_manager, verify_token
 
     auth_manager = get_auth_manager()
 
     # Try JWT token first
     if token:
         payload = verify_token(token, TokenType.ACCESS)
+        if not payload:
+            # Also try with env JWT_SECRET_KEY if different from default auth_manager
+            import os
+            env_secret = os.environ.get("JWT_SECRET_KEY")
+            if env_secret and env_secret != auth_manager.jwt_handler.secret_key:
+                from security.authentication import JWTHandler
+                payload = JWTHandler(secret_key=env_secret).verify_token(token, TokenType.ACCESS)
+
         if payload:
-            user = auth_manager.get_user_by_id(payload.get("sub"))
+            user_id = payload.get("sub")
+            if user_id and db is not None:
+                try:
+                    from database.repositories import UserRepository
+                    db_user = await UserRepository(db).get(user_id)
+                    if db_user and db_user.is_active:
+                        return AuthUser(
+                            id=str(db_user.id),
+                            email=db_user.email,
+                            username=db_user.username,
+                            hashed_password=db_user.hashed_password,
+                            is_active=db_user.is_active,
+                            is_verified=db_user.is_verified,
+                            is_superuser=db_user.is_superuser,
+                            roles=list(db_user.roles or ["user"]),
+                            permissions=list(db_user.permissions or []),
+                            tenant_id=db_user.tenant_id,
+                            created_at=db_user.created_at,
+                            last_login=db_user.last_login,
+                        )
+                except Exception as exc:
+                    logger.warning(f"DB user lookup failed during auth: {exc}")
+
+            user = auth_manager.get_user_by_id(user_id)
             if user and user.is_active:
                 return user
 
@@ -174,7 +217,7 @@ def require_role(role: str):
     async def role_checker(
         current_user = Depends(get_current_active_user)
     ):
-        if role not in current_user.roles:
+        if not current_user.is_superuser and role not in current_user.roles:
             logger.warning(
                 f"Role required: {role} for user {current_user.id}"
             )
@@ -204,32 +247,18 @@ def require_any_role(roles: list[str]):
     return role_checker
 
 
-# Database dependency (placeholder - implement with actual database)
-async def get_db_session():
-    """
-    Get database session.
-    
-    In production, this would yield a SQLAlchemy session.
-    """
-    # from database import SessionLocal
-    # db = SessionLocal()
-    # try:
-    #     yield db
-    # finally:
-    #     db.close()
-    yield None
-
-
-# Cache dependency (placeholder - implement with Redis)
+# Cache dependency (Redis)
 async def get_cache():
     """
-    Get cache client.
-    
-    In production, this would return a Redis client.
+    Get async Redis cache client if configured and reachable.
     """
-    # from cache import redis_client
-    # return redis_client
-    return
+    import os
+    try:
+        import redis.asyncio as aioredis
+        redis_url = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
+        return aioredis.from_url(redis_url, socket_connect_timeout=2)
+    except Exception:
+        return None
 
 
 # Pagination dependency

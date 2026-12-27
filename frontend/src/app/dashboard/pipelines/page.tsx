@@ -75,6 +75,7 @@ import {
 } from "recharts";
 
 export default function PipelinesPage() {
+  const queryClient = useQueryClient();
   // Constants for magic numbers
   const ICON_SIZE_CLASS = "h-4 w-4";
   const MOCK_RECORDS_PROCESSED = 2450000;

@@ -12,23 +12,23 @@ class TestHealthEndpoints:
 
     async def test_liveness_probe(self, client: AsyncClient):
         """Test liveness endpoint returns 200."""
-        response = await client.get("/health/live")
+        response = await client.get("/api/v1/health/live")
 
         assert response.status_code == 200
         data = response.json()
-        assert data["status"] == "ok"
+        assert data["alive"] is True
 
     async def test_readiness_probe(self, client: AsyncClient):
         """Test readiness endpoint."""
-        response = await client.get("/health/ready")
+        response = await client.get("/api/v1/health/ready")
 
         assert response.status_code in [200, 503]
         data = response.json()
-        assert "status" in data
+        assert "ready" in data
 
     async def test_full_health_check(self, client: AsyncClient):
         """Test full health check endpoint."""
-        response = await client.get("/health")
+        response = await client.get("/api/v1/health")
 
         assert response.status_code in [200, 503]
         data = response.json()
@@ -52,8 +52,14 @@ class TestAuthEndpoints:
         # Should return 201 or 400 if user exists
         assert response.status_code in [201, 400]
 
-    async def test_login_success(self, client: AsyncClient, test_user, test_user_data):
+    async def test_login_success(self, client: AsyncClient, test_user_data):
         """Test successful login."""
+        await client.post("/api/v1/auth/register", json={
+            "email": test_user_data["email"],
+            "username": test_user_data["username"],
+            "password": test_user_data["password"]
+        })
+
         response = await client.post("/api/v1/auth/login", json={
             "email": test_user_data["email"],
             "password": test_user_data["password"]
@@ -75,16 +81,25 @@ class TestAuthEndpoints:
         assert response.status_code == 401
 
     async def test_protected_endpoint_without_token(self, client: AsyncClient):
-        """Test accessing protected endpoint without token."""
-        response = await client.get("/api/v1/models")
+        """Test accessing protected endpoints without token returns 401."""
+        assert (await client.get("/api/v1/auth/me")).status_code in [401, 403]
+        assert (await client.get("/api/v1/models")).status_code == 401
+        assert (await client.get("/admin/system/config")).status_code == 401
 
-        assert response.status_code == 401
+    async def test_admin_endpoint_forbidden_for_regular_user(
+        self,
+        authenticated_client: AsyncClient
+    ):
+        """Test regular user gets 403 on admin endpoints."""
+        response = await authenticated_client.get("/admin/system/config")
+
+        assert response.status_code == 403
 
     async def test_protected_endpoint_with_token(
         self,
         authenticated_client: AsyncClient
     ):
-        """Test accessing protected endpoint with valid token."""
+        """Test accessing models endpoint with valid token."""
         response = await authenticated_client.get("/api/v1/models")
 
         assert response.status_code == 200
@@ -94,14 +109,15 @@ class TestAuthEndpoints:
 class TestModelEndpoints:
     """Tests for ML model endpoints."""
 
-    async def test_list_models(self, authenticated_client: AsyncClient):
-        """Test listing models."""
+    async def test_list_models(self, authenticated_client: AsyncClient, test_model):
+        """Test listing models from PostgreSQL."""
         response = await authenticated_client.get("/api/v1/models")
 
         assert response.status_code == 200
         data = response.json()
-        assert "items" in data
+        assert "models" in data
         assert "total" in data
+        assert data["total"] >= 1
 
     async def test_get_model_not_found(self, authenticated_client: AsyncClient):
         """Test getting non-existent model."""
@@ -116,7 +132,7 @@ class TestModelEndpoints:
         authenticated_client: AsyncClient,
         test_model
     ):
-        """Test getting existing model."""
+        """Test getting existing model from PostgreSQL."""
         response = await authenticated_client.get(
             f"/api/v1/models/{test_model.id}"
         )
@@ -132,10 +148,10 @@ class TestPredictionEndpoints:
     """Tests for prediction endpoints."""
 
     async def test_prediction_unauthorized(self, client: AsyncClient):
-        """Test prediction without auth."""
+        """Test prediction without auth returns 401."""
         response = await client.post("/api/v1/predictions", json={
-            "model_id": "test-model",
-            "input": {"feature": 1.0}
+            "model_id": "nonexistent-model",
+            "features": {"feature": 1.0}
         })
 
         assert response.status_code == 401
@@ -144,10 +160,28 @@ class TestPredictionEndpoints:
         self,
         authenticated_client: AsyncClient
     ):
-        """Test prediction with non-existent model."""
+        """Test prediction with non-existent model returns 404."""
         response = await authenticated_client.post("/api/v1/predictions", json={
             "model_id": "nonexistent-model",
-            "input": {"feature": 1.0}
+            "features": {"feature": 1.0}
         })
 
         assert response.status_code == 404
+
+    async def test_prediction_success(
+        self,
+        authenticated_client: AsyncClient,
+        test_model
+    ):
+        """Test making a valid prediction against a DB-backed model."""
+        response = await authenticated_client.post("/api/v1/predictions", json={
+            "model_id": test_model.id,
+            "features": {"feature1": 1.5, "feature2": 0.5},
+            "include_explanation": True
+        })
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["model_id"] == test_model.id
+        assert "prediction" in data
+        assert data["explanation"] is not None

@@ -58,8 +58,12 @@ export function formatCurrency(value: number, currency = 'USD'): string {
   }).format(value);
 }
 
-export function formatPercentage(value: number, decimals = 1): string {
-  return `${value.toFixed(decimals)}%`;
+export function formatPercentage(value: number | undefined | null, decimals = 1): string {
+  if (value === undefined || value === null || Number.isNaN(value)) {
+    return 'N/A';
+  }
+  const normalized = value >= 0 && value <= 1 ? value * 100 : value;
+  return `${normalized.toFixed(decimals)}%`;
 }
 
 export function formatDuration(seconds: number): string {

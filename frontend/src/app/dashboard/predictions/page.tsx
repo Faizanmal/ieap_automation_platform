@@ -71,6 +71,7 @@ export default function PredictionsPage() {
     { time: "20:00", predictions: 98, accuracy: 93 },
     { time: "Now", predictions: 67, accuracy: 95 },
   ];
+  const [activeTab, setActiveTab] = useState("single");
   const [singlePredictionInput, setSinglePredictionInput] = useState("");
   const [batchInput, setBatchInput] = useState("");
   const [selectedModel, setSelectedModel] = useState("anomaly_detection");
@@ -91,7 +92,33 @@ export default function PredictionsPage() {
     mutationFn: (data: { model_id: string; features: Record<string, unknown> }) =>
       predictionsApi.predict(data),
     onSuccess: (data) => {
-      setPredictionResult(data as unknown as PredictionResult);
+      const raw = data as unknown as {
+        model_id: string;
+        timestamp?: string;
+        explanation?: Record<string, unknown> | null;
+        prediction:
+          | {
+              prediction?: string | number;
+              confidence?: number;
+              probability?: number;
+              label?: string;
+            }
+          | string
+          | number;
+      };
+      const isNested = typeof raw.prediction === "object" && raw.prediction !== null;
+      const nested = isNested ? (raw.prediction as { prediction?: string | number; confidence?: number; probability?: number; label?: string }) : null;
+      setPredictionResult({
+        prediction: nested
+          ? nested.label
+            ? `${nested.label} (${nested.prediction})`
+            : (nested.prediction ?? "N/A")
+          : (raw.prediction as string | number),
+        confidence: nested?.confidence ?? nested?.probability ?? 0,
+        model_id: raw.model_id,
+        timestamp: raw.timestamp || new Date().toISOString(),
+        features: raw.explanation ? { explanation: raw.explanation } : undefined,
+      });
       toast.success("Prediction completed successfully");
     },
     onError: () => {
@@ -576,7 +603,7 @@ export default function PredictionsPage() {
         </CardHeader>
         <CardContent>
           <ResponsiveContainer width="100%" height={300}>
-            <AreaChart data={historicalData}>
+            <AreaChart data={PREDICTION_METRICS_DATA}>
               <defs>
                 <linearGradient id="colorPred" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.3} />

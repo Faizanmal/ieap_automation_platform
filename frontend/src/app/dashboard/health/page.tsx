@@ -144,7 +144,10 @@ export default function HealthPage() {
     },
   ];
 
-  const getStatusIcon = (status: string) => {
+  const getStatusIcon = (status: string, loading = false) => {
+    if (loading) {
+      return <RefreshCw className="h-5 w-5 text-muted-foreground animate-spin" />;
+    }
     switch (status) {
       case "healthy":
         return <CheckCircle2 className="h-5 w-5 text-green-500" />;

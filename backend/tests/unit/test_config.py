@@ -17,23 +17,23 @@ class TestSettings:
             os.environ["JWT_SECRET_KEY"] = "test-secret"
 
             from config.settings import Settings
-            settings = Settings()
+            settings = Settings(_env_file=None)
 
-            assert settings.app_name == "IEAP"
+            assert settings.app_name == "Intelligent Enterprise Automation Platform"
             assert settings.debug is False
 
     def test_environment_override(self):
         """Test environment variables override defaults."""
         with patch.dict(os.environ, {
-            "APP_ENV": "testing",
+            "ENVIRONMENT": "testing",
             "DEBUG": "true",
             "DATABASE_URL": "postgresql://test:test@localhost/test",
             "JWT_SECRET_KEY": "test-secret"
         }):
-            from config.settings import Settings
-            settings = Settings()
+            from config.settings import Environment, Settings
+            settings = Settings(_env_file=None)
 
-            assert settings.environment == "testing"
+            assert settings.environment == Environment.TESTING
             assert settings.debug is True
 
 
@@ -42,19 +42,31 @@ class TestFeatureFlags:
 
     def test_feature_flag_enabled(self):
         """Test checking enabled feature flag."""
-        from config.feature_flags import FeatureFlags
+        from config.feature_flags import FeatureFlag, FeatureFlags, FeatureState
 
         flags = FeatureFlags()
-        flags._flags = {"test_feature": {"enabled": True}}
+        flags.flags = {
+            "test_feature": FeatureFlag(
+                name="test_feature",
+                description="Test feature",
+                state=FeatureState.ENABLED,
+            )
+        }
 
         assert flags.is_enabled("test_feature") is True
 
     def test_feature_flag_disabled(self):
         """Test checking disabled feature flag."""
-        from config.feature_flags import FeatureFlags
+        from config.feature_flags import FeatureFlag, FeatureFlags, FeatureState
 
         flags = FeatureFlags()
-        flags._flags = {"test_feature": {"enabled": False}}
+        flags.flags = {
+            "test_feature": FeatureFlag(
+                name="test_feature",
+                description="Test feature",
+                state=FeatureState.DISABLED,
+            )
+        }
 
         assert flags.is_enabled("test_feature") is False
 
@@ -63,26 +75,33 @@ class TestFeatureFlags:
         from config.feature_flags import FeatureFlags
 
         flags = FeatureFlags()
-        flags._flags = {}
+        flags.flags = {}
 
         assert flags.is_enabled("nonexistent", default=True) is True
         assert flags.is_enabled("nonexistent", default=False) is False
 
     def test_percentage_rollout(self):
         """Test percentage-based rollout."""
-        from config.feature_flags import FeatureFlags
+        from config.feature_flags import (
+            FeatureCondition,
+            FeatureFlag,
+            FeatureFlags,
+            FeatureState,
+        )
 
         flags = FeatureFlags()
-        flags._flags = {
-            "rollout_feature": {
-                "enabled": True,
-                "percentage": 50
-            }
+        flags.flags = {
+            "rollout_feature": FeatureFlag(
+                name="rollout_feature",
+                description="Percentage rollout feature",
+                state=FeatureState.PERCENTAGE,
+                conditions=[FeatureCondition(type="percentage", value=50)],
+            )
         }
 
         # With 50% rollout, some should be enabled, some disabled
         results = [
-            flags.is_enabled("rollout_feature", user_id=f"user{i}")
+            flags.is_enabled("rollout_feature", context={"user_id": f"user{i}"})
             for i in range(100)
         ]
 

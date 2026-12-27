@@ -14,37 +14,26 @@ from httpx import AsyncClient
 
 # Set test environment before importing app modules
 os.environ["APP_ENV"] = "testing"
-os.environ["DATABASE_URL"] = "postgresql+asyncpg://test:test@localhost:5432/test_db"
+os.environ["DATABASE_URL"] = "postgresql+asyncpg://test:test@127.0.0.1:5433/test_db"
 os.environ["REDIS_URL"] = "redis://localhost:6379/0"
 os.environ["JWT_SECRET_KEY"] = "test-secret-key-for-testing-only"
 os.environ["ENCRYPTION_KEY"] = "dGVzdC1lbmNyeXB0aW9uLWtleS0zMmJ5dGVz"
 
 
 # ============================================================================
-# Event Loop Configuration
-# ============================================================================
-
-@pytest.fixture(scope="session")
-def event_loop():
-    """Create an instance of the default event loop for the test session."""
-    loop = asyncio.get_event_loop_policy().new_event_loop()
-    yield loop
-    loop.close()
-
-
-# ============================================================================
 # Database Fixtures
 # ============================================================================
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="function")
 async def db_engine():
     """Create database engine for testing."""
     from sqlalchemy.ext.asyncio import create_async_engine
+    from sqlalchemy.pool import NullPool
 
     engine = create_async_engine(
         os.environ["DATABASE_URL"],
         echo=False,
-        pool_size=5
+        poolclass=NullPool
     )
     yield engine
     await engine.dispose()
@@ -79,11 +68,17 @@ async def db_session(db_engine):
 # ============================================================================
 
 @pytest.fixture
-async def app():
-    """Create FastAPI application for testing."""
+async def app(db_session):
+    """Create FastAPI application for testing with DB session override."""
+    from api.dependencies import get_db_session
     from api.main import create_app
 
     application = create_app()
+
+    async def _override_get_db():
+        yield db_session
+
+    application.dependency_overrides[get_db_session] = _override_get_db
     return application
 
 
@@ -174,17 +169,22 @@ async def admin_user(db_session):
 @pytest.fixture
 def auth_token(test_user):
     """Generate JWT token for test user."""
-    from security.authentication import JWTHandler
+    from security.authentication import JWTHandler, User as AuthUser
 
     handler = JWTHandler(
         secret_key=os.environ["JWT_SECRET_KEY"],
         algorithm="HS256"
     )
 
-    return handler.create_access_token(
-        user_id=test_user.id,
-        roles=test_user.roles
+    auth_user = AuthUser(
+        id=str(test_user.id),
+        email=test_user.email,
+        username=test_user.username,
+        hashed_password=test_user.hashed_password,
+        roles=test_user.roles or ["user"],
     )
+
+    return handler.create_access_token(user=auth_user)
 
 
 # ============================================================================
@@ -280,21 +280,25 @@ def create_test_token(user_id: str, roles: list = None, expired: bool = False):
     """Helper to create JWT tokens for testing."""
     from datetime import timedelta
 
-    from security.authentication import JWTHandler
+    from security.authentication import JWTHandler, User as AuthUser
 
     handler = JWTHandler(
         secret_key=os.environ["JWT_SECRET_KEY"],
         algorithm="HS256"
     )
 
+    auth_user = AuthUser(
+        id=user_id,
+        email=f"{user_id}@example.com",
+        username=user_id,
+        hashed_password="hashed-test-password",
+        roles=roles or ["user"],
+    )
+
     if expired:
         return handler.create_access_token(
-            user_id=user_id,
-            roles=roles or ["user"],
+            user=auth_user,
             expires_delta=timedelta(seconds=-1)
         )
 
-    return handler.create_access_token(
-        user_id=user_id,
-        roles=roles or ["user"]
-    )
+    return handler.create_access_token(user=auth_user)

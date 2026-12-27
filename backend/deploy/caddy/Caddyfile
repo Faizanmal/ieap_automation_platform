@@ -1,0 +1,29 @@
+# ============================================================================
+# Add this block to your existing Caddyfile used by `mycrm-caddy-1`,
+# then reload Caddy:
+#   docker exec mycrm-caddy-1 caddy reload --config /etc/caddy/Caddyfile
+# ============================================================================
+
+ieap-api.faizanmalik.me {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	request_body {
+		max_size 25MB
+	}
+
+	reverse_proxy ieap-api:8000 {
+		health_uri /api/v1/health/live
+		health_interval 15s
+		health_timeout 5s
+		header_up X-Forwarded-Proto {scheme}
+		header_up X-Real-IP {remote_host}
+	}
+}

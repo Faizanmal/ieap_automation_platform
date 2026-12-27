@@ -60,6 +60,7 @@ const BACKUP_SIZE_MB_2 = 64;
 const CACHE_SIZE_BYTES = 128 * BYTES_IN_MB;
 const ONE_HOUR_MS = 60 * 60 * 1000;
 const TWO_HOURS_MS = 2 * ONE_HOUR_MS;
+const ONE_DAY_MS = 24 * ONE_HOUR_MS;
 const RETENTION_DAYS = 30;
 const RETENTION_HOURS = 24;
 const RETENTION_MINUTES = 60;
@@ -312,11 +313,21 @@ export default function AdminSystemPage() {
                   </div>
                   <div className="flex justify-between items-center">
                     <span className="text-muted-foreground">Tables</span>
-                    <span className="font-medium">{dbStats?.tables || MOCK_TABLES}</span>
+                    <span className="font-medium">
+                      {Array.isArray(dbStats?.tables)
+                        ? dbStats.tables.length
+                        : typeof dbStats?.tables === "number"
+                          ? dbStats.tables
+                          : MOCK_TABLES}
+                    </span>
                   </div>
                   <div className="flex justify-between items-center">
                     <span className="text-muted-foreground">Connections</span>
-                    <span className="font-medium">{dbStats?.connections || MOCK_CONNECTIONS}/100</span>
+                    <span className="font-medium">
+                      {typeof dbStats?.connections === "object" && dbStats.connections !== null
+                        ? `${(dbStats.connections as { active?: number; max?: number }).active ?? 0}/${(dbStats.connections as { active?: number; max?: number }).max ?? 100}`
+                        : `${dbStats?.connections ?? MOCK_CONNECTIONS}/100`}
+                    </span>
                   </div>
                   <div className="flex justify-between items-center">
                     <span className="text-muted-foreground">Slow Queries</span>

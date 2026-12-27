@@ -1,0 +1,174 @@
+# ============================================================================
+# IEAP - Shared-VPS Production Stack (Behind Existing Caddy Reverse Proxy)
+# Frontend is hosted on Vercel: https://ieap.faizanmalik.me
+# Backend API routed via existing Caddy: https://ieap-api.faizanmalik.me
+#
+# Zero port conflicts with existing stacks (ports 80, 443, 3000, 8000 untouched).
+#
+# Usage:
+#   1. Find existing Caddy network on VPS:
+#        docker inspect mycrm-caddy-1 --format '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}'
+#   2. Set PROXY_NETWORK=<that_network_name> in backend/.env
+#   3. Run: ./deploy/scripts/deploy-vps.sh
+# ============================================================================
+
+services:
+  api:
+    container_name: ieap-api
+    build:
+      context: .
+      target: production
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${API_LOCAL_PORT:-8100}:8000"
+    env_file:
+      - .env
+    environment:
+      - APP_ENV=production
+      - ENVIRONMENT=production
+      - DEBUG=false
+      - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-ieap}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-ieap_db}
+      - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
+      - CELERY_BROKER_URL=redis://:${REDIS_PASSWORD}@redis:6379/1
+      - CELERY_RESULT_BACKEND=redis://:${REDIS_PASSWORD}@redis:6379/2
+    volumes:
+      - api_logs:/app/logs
+      - model_store:/app/models
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/health/live"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    networks:
+      - ieap-network
+      - proxy-network
+
+  worker:
+    build:
+      context: .
+      target: worker
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - APP_ENV=production
+      - ENVIRONMENT=production
+      - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-ieap}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-ieap_db}
+      - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
+      - CELERY_BROKER_URL=redis://:${REDIS_PASSWORD}@redis:6379/1
+      - CELERY_RESULT_BACKEND=redis://:${REDIS_PASSWORD}@redis:6379/2
+    volumes:
+      - api_logs:/app/logs
+      - model_store:/app/models
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - ieap-network
+
+  beat:
+    build:
+      context: .
+      target: beat
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - APP_ENV=production
+      - ENVIRONMENT=production
+      - CELERY_BROKER_URL=redis://:${REDIS_PASSWORD}@redis:6379/1
+    depends_on:
+      - worker
+    networks:
+      - ieap-network
+
+  postgres:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER:-ieap}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_DB=${POSTGRES_DB:-ieap_db}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./scripts/init-db.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ieap} -d ${POSTGRES_DB:-ieap_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - ieap-network
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: >
+      redis-server
+      --appendonly yes
+      --requirepass ${REDIS_PASSWORD}
+      --maxmemory 256mb
+      --maxmemory-policy allkeys-lru
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - ieap-network
+
+  # Optional monitoring stack (enable with --profile monitoring)
+  prometheus:
+    image: prom/prometheus:latest
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./deploy/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    networks:
+      - ieap-network
+
+  grafana:
+    image: grafana/grafana:latest
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3001:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD}
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+    depends_on:
+      - prometheus
+    networks:
+      - ieap-network
+
+networks:
+  ieap-network:
+    driver: bridge
+  proxy-network:
+    external: true
+    name: ${PROXY_NETWORK:-mycrm_default}
+
+volumes:
+  postgres_data:
+  redis_data:
+  api_logs:
+  model_store:
+  prometheus_data:
+  grafana_data:

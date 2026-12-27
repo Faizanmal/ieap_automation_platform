@@ -10,13 +10,18 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
+from api.dependencies import require_role
 from .analytics import SystemAnalytics, TimeRange
 from .dashboard import AdminDashboard
 from .operations import MaintenanceMode, SystemOperations
 
 logger = logging.getLogger(__name__)
 
-admin_router = APIRouter(prefix="/admin", tags=["admin"])
+admin_router = APIRouter(
+    prefix="/admin",
+    tags=["admin"],
+    dependencies=[Depends(require_role("admin"))],
+)
 
 
 # Request/Response Models

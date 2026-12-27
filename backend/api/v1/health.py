@@ -34,19 +34,28 @@ _startup_time = datetime.now()
 
 
 async def check_database_health() -> ComponentHealth:
-    """Check database connectivity"""
+    """Check PostgreSQL database connectivity via SELECT 1."""
     start = time.perf_counter()
 
     try:
-        # In production, execute a simple query
-        # await db.execute("SELECT 1")
-        await asyncio.sleep(0.01)  # Simulate DB check
-
+        from database.connection import get_database
+        db = get_database()
+        if db._async_session_factory is None:
+            await db.initialize()
+        ok = await db.health_check()
+        elapsed_ms = (time.perf_counter() - start) * 1000
+        if ok:
+            return ComponentHealth(
+                name="database",
+                status=HealthStatus.HEALTHY,
+                response_time_ms=elapsed_ms,
+                message="Database connection successful"
+            )
         return ComponentHealth(
             name="database",
-            status=HealthStatus.HEALTHY,
-            response_time_ms=(time.perf_counter() - start) * 1000,
-            message="Database connection successful"
+            status=HealthStatus.UNHEALTHY,
+            response_time_ms=elapsed_ms,
+            message="Database health check returned false"
         )
     except Exception as e:
         return ComponentHealth(
@@ -58,26 +67,31 @@ async def check_database_health() -> ComponentHealth:
 
 
 async def check_cache_health() -> ComponentHealth:
-    """Check Redis cache connectivity"""
+    """Check Redis cache connectivity via PING."""
+    import os
     start = time.perf_counter()
 
     try:
-        # In production, ping Redis
-        # await redis.ping()
-        await asyncio.sleep(0.005)  # Simulate cache check
+        import redis.asyncio as aioredis
+        redis_url = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
+        client = aioredis.from_url(redis_url, socket_connect_timeout=1.5, socket_timeout=1.5)
+        try:
+            pong = await client.ping()
+        finally:
+            await client.aclose()
 
         return ComponentHealth(
             name="cache",
-            status=HealthStatus.HEALTHY,
+            status=HealthStatus.HEALTHY if pong else HealthStatus.DEGRADED,
             response_time_ms=(time.perf_counter() - start) * 1000,
-            message="Cache connection successful"
+            message="Cache connection successful" if pong else "Cache ping returned false"
         )
     except Exception as e:
         return ComponentHealth(
             name="cache",
             status=HealthStatus.DEGRADED,  # Cache failure is degraded, not critical
             response_time_ms=(time.perf_counter() - start) * 1000,
-            message=f"Cache error: {e!s}"
+            message=f"Cache unavailable: {e!s}"
         )
 
 
@@ -214,6 +228,17 @@ async def get_health():
         uptime_seconds=uptime,
         components=components
     )
+
+
+@router.get(
+    "/detailed",
+    response_model=HealthResponse,
+    summary="Get detailed system health",
+    description="Returns comprehensive health status of all system components"
+)
+async def get_detailed_health():
+    """Detailed health check endpoint (alias of /api/v1/health)."""
+    return await get_health()
 
 
 @router.get(

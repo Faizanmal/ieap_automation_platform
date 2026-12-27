@@ -158,6 +158,24 @@ export default function AdminUsersPage() {
   // Mock data if API not available
   const users = usersData?.users || defaultUsers;
 
+  const filteredUsers = users.filter((user) => {
+    const matchesSearch =
+      !searchQuery ||
+      user.username.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      user.email.toLowerCase().includes(searchQuery.toLowerCase());
+    const matchesRole = roleFilter === "all" || user.role === roleFilter;
+    return matchesSearch && matchesRole;
+  });
+
+  const stats = {
+    total: users.length,
+    active: users.filter((u) => u.is_active).length,
+    admins: users.filter((u) => u.role === "admin").length,
+    newThisMonth: users.filter(
+      (u) => new Date(u.created_at).getTime() >= now.getTime() - THIRTY_DAYS_MS
+    ).length,
+  };
+
   const getRoleIcon = (role: string) => {
     switch (role) {
       case "admin":

@@ -211,6 +211,33 @@ export default function ModelsPage() {
     }
   };
 
+  const getModelActionItem = (
+    model: ModelInfo,
+    deploy: typeof deployMutation,
+    undeploy: typeof undeployMutation
+  ) => {
+    if (model.status === "deployed") {
+      return (
+        <DropdownMenuItem
+          onClick={() => undeploy.mutate(model.id)}
+          disabled={undeploy.isPending}
+        >
+          <Pause className="mr-2 h-4 w-4" />
+          Undeploy
+        </DropdownMenuItem>
+      );
+    }
+    return (
+      <DropdownMenuItem
+        onClick={() => deploy.mutate(model.id)}
+        disabled={deploy.isPending}
+      >
+        <Play className="mr-2 h-4 w-4" />
+        Deploy
+      </DropdownMenuItem>
+    );
+  };
+
   // Mock performance data for charts
   const performanceData = [
     { date: "Mon", accuracy: 92, predictions: 1200 },

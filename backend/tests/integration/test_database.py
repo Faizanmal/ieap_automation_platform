@@ -22,7 +22,7 @@ class TestUserRepository:
         user = await repo.create(
             email="test@example.com",
             username="testuser",
-            hashed_password=hasher.hash("password123"),
+            hashed_password=hasher.hash("SecurePassword123!"),
             roles=["user"]
         )
 

@@ -8,6 +8,7 @@ Provides async database connections with:
 """
 
 import logging
+import os
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
@@ -166,8 +167,9 @@ def get_database() -> DatabaseManager:
     if _database is None:
         from config import get_settings
         settings = get_settings()
+        db_url = os.environ.get("DATABASE_URL") or settings.database.connection_url
         _database = DatabaseManager(
-            database_url=settings.database.connection_url,
+            database_url=db_url,
             pool_size=settings.database.pool_size,
             max_overflow=settings.database.max_overflow,
             pool_timeout=settings.database.pool_timeout,
@@ -180,6 +182,8 @@ def get_database() -> DatabaseManager:
 async def get_async_session() -> AsyncGenerator[AsyncSession, None]:
     """FastAPI dependency for database sessions."""
     db = get_database()
+    if db._async_session_factory is None:
+        await db.initialize()
     async with db.session() as session:
         yield session
 

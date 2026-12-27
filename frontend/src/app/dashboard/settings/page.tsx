@@ -41,6 +41,7 @@ import {
 } from "lucide-react";
 
 export default function SettingsPage() {
+  const { user } = useAuthStore();
   // Constants for magic numbers
   const SAVE_DELAY_MS = 1000; // Delay for save simulation
   const SESSION_TIMEOUT_2_HOURS = 120;

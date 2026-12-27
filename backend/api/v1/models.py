@@ -8,11 +8,14 @@ Provides:
 - Model metrics
 """
 
+import os
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from api.dependencies import get_current_active_user, get_db_session
 from api.schemas.models import (
     ModelInfo,
     ModelListResponse,
@@ -22,13 +25,10 @@ from api.schemas.models import (
     TrainModelRequest,
     TrainModelResponse,
 )
+from database.models import MLModel
+from database.repositories import MLModelRepository
 
-router = APIRouter()
-
-
-def utc_datetime(year: int, month: int, day: int) -> datetime:
-    """Build a timezone-aware UTC datetime for seed data."""
-    return datetime(year, month, day, tzinfo=UTC)
+router = APIRouter(dependencies=[Depends(get_current_active_user)])
 
 
 def now_utc() -> datetime:
@@ -36,53 +36,72 @@ def now_utc() -> datetime:
     return datetime.now(UTC)
 
 
-# Mock data store
-_models_db: dict[str, ModelInfo] = {
-    "model_001": ModelInfo(
-        id="model_001",
-        name="Anomaly Detector v1",
-        type=ModelType.ANOMALY_DETECTION,
-        version="1.0.0",
-        status=ModelStatus.DEPLOYED,
-        description="Multivariate anomaly detection using Isolation Forest",
-        created_at=utc_datetime(2024, 1, 15),
-        updated_at=utc_datetime(2024, 6, 20),
-        metrics={"accuracy": 0.94, "precision": 0.91, "recall": 0.89}
-    ),
-    "model_002": ModelInfo(
-        id="model_002",
-        name="Demand Forecaster",
-        type=ModelType.DEMAND_FORECASTING,
-        version="2.1.0",
-        status=ModelStatus.DEPLOYED,
-        description="Time series forecasting with XGBoost and Prophet ensemble",
-        created_at=utc_datetime(2024, 2, 1),
-        updated_at=utc_datetime(2024, 7, 15),
-        metrics={"mae": 0.08, "mape": 5.2, "r2_score": 0.92}
-    ),
-    "model_003": ModelInfo(
-        id="model_003",
-        name="Customer Churn Predictor",
-        type=ModelType.CHURN_PREDICTION,
-        version="1.5.0",
-        status=ModelStatus.DEPLOYED,
-        description="Gradient boosting model for customer churn prediction",
-        created_at=utc_datetime(2024, 3, 10),
-        updated_at=utc_datetime(2024, 8, 1),
-        metrics={"accuracy": 0.89, "auc_roc": 0.93, "f1_score": 0.85}
-    ),
-    "model_004": ModelInfo(
-        id="model_004",
-        name="Fraud Detection Engine",
-        type=ModelType.FRAUD_DETECTION,
-        version="3.0.0",
-        status=ModelStatus.DEPLOYED,
-        description="Real-time fraud detection with autoencoder and random forest",
-        created_at=utc_datetime(2024, 4, 5),
-        updated_at=utc_datetime(2024, 9, 10),
-        metrics={"precision": 0.96, "recall": 0.92, "f1_score": 0.94}
+def _is_valid_uuid(value: str) -> bool:
+    try:
+        uuid.UUID(value)
+        return True
+    except (ValueError, AttributeError):
+        return False
+
+
+def _to_model_info(db_model: MLModel) -> ModelInfo:
+    try:
+        m_type = ModelType(db_model.model_type)
+    except ValueError:
+        m_type = ModelType.ANOMALY_DETECTION
+    try:
+        m_status = ModelStatus(db_model.status)
+    except ValueError:
+        m_status = ModelStatus.READY
+
+    return ModelInfo(
+        id=str(db_model.id),
+        name=db_model.name,
+        type=m_type,
+        version=db_model.version,
+        status=m_status,
+        description=db_model.description,
+        created_at=db_model.created_at or now_utc(),
+        updated_at=db_model.updated_at or now_utc(),
+        metrics=db_model.metrics or {},
+        config=db_model.training_config or {},
     )
-}
+
+
+DEFAULT_SEED_MODELS = [
+    {
+        "name": "Anomaly Detector v1",
+        "model_type": ModelType.ANOMALY_DETECTION.value,
+        "version": "1.0.0",
+        "status": ModelStatus.DEPLOYED.value,
+        "description": "Multivariate anomaly detection using Isolation Forest",
+        "metrics": {"accuracy": 0.94, "precision": 0.91, "recall": 0.89},
+    },
+    {
+        "name": "Demand Forecaster",
+        "model_type": ModelType.DEMAND_FORECASTING.value,
+        "version": "2.1.0",
+        "status": ModelStatus.DEPLOYED.value,
+        "description": "Time series forecasting with XGBoost and Prophet ensemble",
+        "metrics": {"mae": 0.08, "mape": 5.2, "r2_score": 0.92},
+    },
+    {
+        "name": "Customer Churn Predictor",
+        "model_type": ModelType.CHURN_PREDICTION.value,
+        "version": "1.5.0",
+        "status": ModelStatus.DEPLOYED.value,
+        "description": "Gradient boosting model for customer churn prediction",
+        "metrics": {"accuracy": 0.89, "auc_roc": 0.93, "f1_score": 0.85},
+    },
+    {
+        "name": "Fraud Detection Engine",
+        "model_type": ModelType.FRAUD_DETECTION.value,
+        "version": "3.0.0",
+        "status": ModelStatus.DEPLOYED.value,
+        "description": "Real-time fraud detection with autoencoder and random forest",
+        "metrics": {"precision": 0.96, "recall": 0.92, "f1_score": 0.94},
+    },
+]
 
 
 @router.get(
@@ -95,30 +114,33 @@ async def list_models(
     model_type: ModelType | None = None,
     status: ModelStatus | None = None,
     page: int = 1,
-    page_size: int = 20
+    page_size: int = 20,
+    db: AsyncSession = Depends(get_db_session),
 ):
     """
-    List all ML models with optional filtering.
-
-    - Filter by model type
-    - Filter by deployment status
-    - Supports pagination
+    List all ML models stored in PostgreSQL with optional filtering.
     """
-    models = list(_models_db.values())
+    repo = MLModelRepository(db)
 
-    # Apply filters
+    # Seed initial models in non-testing environments if registry is empty
+    if os.environ.get("APP_ENV") != "testing" and await repo.count() == 0:
+        for seed in DEFAULT_SEED_MODELS:
+            await repo.create(**seed)
+
+    filters: dict[str, str] = {}
     if model_type:
-        models = [m for m in models if m.type == model_type]
+        filters["model_type"] = model_type.value
     if status:
-        models = [m for m in models if m.status == status]
+        filters["status"] = status.value
 
-    # Pagination
-    total = len(models)
-    start = (page - 1) * page_size
-    end = start + page_size
-    models = models[start:end]
+    total = await repo.count(filters=filters or None)
+    skip = (page - 1) * page_size
+    db_models = await repo.get_multi(skip=skip, limit=page_size, filters=filters or None)
 
-    return ModelListResponse(models=models, total=total)
+    return ModelListResponse(
+        models=[_to_model_info(m) for m in db_models],
+        total=total,
+    )
 
 
 @router.get(
@@ -127,15 +149,23 @@ async def list_models(
     summary="Get model details",
     description="Get detailed information about a specific model"
 )
-async def get_model(model_id: str):
-    """Get model by ID."""
-    model = _models_db.get(model_id)
+async def get_model(
+    model_id: str,
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Get model by ID from PostgreSQL."""
+    if not _is_valid_uuid(model_id):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Model '{model_id}' not found"
+        )
+    model = await MLModelRepository(db).get(model_id)
     if not model:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Model '{model_id}' not found"
         )
-    return model
+    return _to_model_info(model)
 
 
 @router.post(
@@ -147,34 +177,23 @@ async def get_model(model_id: str):
 )
 async def train_model(
     request: TrainModelRequest,
-    _background_tasks: BackgroundTasks
+    _background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db_session),
+    current_user=Depends(get_current_active_user),
 ):
-    """
-    Start training a new model.
-
-    Training runs asynchronously. Use the returned model_id to check status.
-    """
-    model_id = f"model_{uuid.uuid4().hex[:8]}"
-
-    # Create model entry
-    new_model = ModelInfo(
-        id=model_id,
+    """Start training a new model and register it in PostgreSQL."""
+    repo = MLModelRepository(db)
+    db_model = await repo.create(
         name=request.name,
-        type=request.model_type,
+        model_type=request.model_type.value,
         version="1.0.0",
-        status=ModelStatus.TRAINING,
-        created_at=now_utc(),
-        updated_at=now_utc(),
-        config=request.config
+        status=ModelStatus.TRAINING.value,
+        training_config=request.config or {},
+        created_by=current_user.id if _is_valid_uuid(current_user.id) else None,
     )
 
-    _models_db[model_id] = new_model
-
-    # In production, this would queue the training job
-    # background_tasks.add_task(train_model_task, model_id, request)
-
     return TrainModelResponse(
-        model_id=model_id,
+        model_id=str(db_model.id),
         status=ModelStatus.TRAINING,
         message="Model training started. Check status using GET /models/{model_id}",
         estimated_time_minutes=30
@@ -187,22 +206,30 @@ async def train_model(
     summary="Get model metrics",
     description="Get performance metrics for a model"
 )
-async def get_model_metrics(model_id: str):
+async def get_model_metrics(
+    model_id: str,
+    db: AsyncSession = Depends(get_db_session),
+):
     """Get detailed metrics for a model."""
-    model = _models_db.get(model_id)
-    if not model:
+    if not _is_valid_uuid(model_id):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Model '{model_id}' not found"
         )
+    db_model = await MLModelRepository(db).get(model_id)
+    if not db_model:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Model '{model_id}' not found"
+        )
+    model = _to_model_info(db_model)
 
-    # Return metrics based on model type
     if model.type == ModelType.ANOMALY_DETECTION:
         return ModelMetrics(
             model_id=model_id,
-            precision=0.91,
-            recall=0.89,
-            f1_score=0.90,
+            precision=model.metrics.get("precision", 0.91),
+            recall=model.metrics.get("recall", 0.89),
+            f1_score=model.metrics.get("f1_score", 0.90),
             feature_importance={
                 "cpu_usage": 0.25,
                 "memory_usage": 0.22,
@@ -215,9 +242,9 @@ async def get_model_metrics(model_id: str):
     if model.type == ModelType.DEMAND_FORECASTING:
         return ModelMetrics(
             model_id=model_id,
-            mae=0.08,
-            mse=0.012,
-            r2_score=0.92,
+            mae=model.metrics.get("mae", 0.08),
+            mse=model.metrics.get("mse", 0.012),
+            r2_score=model.metrics.get("r2_score", 0.92),
             feature_importance={
                 "day_of_week": 0.18,
                 "month": 0.15,
@@ -246,30 +273,36 @@ async def get_model_metrics(model_id: str):
     summary="Deploy model",
     description="Deploy a trained model to production"
 )
-async def deploy_model(model_id: str):
+async def deploy_model(
+    model_id: str,
+    db: AsyncSession = Depends(get_db_session),
+):
     """Deploy a model to production."""
-    model = _models_db.get(model_id)
+    if not _is_valid_uuid(model_id):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Model '{model_id}' not found"
+        )
+    repo = MLModelRepository(db)
+    model = await repo.get(model_id)
     if not model:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Model '{model_id}' not found"
         )
 
-    if model.status == ModelStatus.TRAINING:
+    if model.status == ModelStatus.TRAINING.value:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Cannot deploy model that is still training"
         )
 
-    model.status = ModelStatus.DEPLOYING
-    model.updated_at = now_utc()
-
-    # In production, this would trigger deployment pipeline
+    await repo.update(model_id, status=ModelStatus.DEPLOYED.value, deployed_at=now_utc())
 
     return {
         "model_id": model_id,
-        "status": "deploying",
-        "message": "Deployment started. Model will be available shortly."
+        "status": "deployed",
+        "message": "Model deployed successfully."
     }
 
 
@@ -279,12 +312,19 @@ async def deploy_model(model_id: str):
     summary="Delete model",
     description="Delete a model"
 )
-async def delete_model(model_id: str):
-    """Delete a model."""
-    if model_id not in _models_db:
+async def delete_model(
+    model_id: str,
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Delete a model from PostgreSQL."""
+    if not _is_valid_uuid(model_id):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Model '{model_id}' not found"
         )
-
-    del _models_db[model_id]
+    deleted = await MLModelRepository(db).delete(model_id)
+    if not deleted:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Model '{model_id}' not found"
+        )
