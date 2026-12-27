@@ -662,10 +662,16 @@ def get_auth_manager() -> AuthenticationManager:
 
         # Build OAuth2 providers config
         oauth2_providers = {}
-        if settings.security.oauth2_enabled and "google" in settings.security.oauth2_providers:
+        google_client_id = settings.security.oauth2_google_client_id
+        google_client_secret = settings.security.oauth2_google_client_secret.get_secret_value()
+        google_enabled = (
+            (settings.security.oauth2_enabled and "google" in settings.security.oauth2_providers)
+            or (bool(google_client_id) and bool(google_client_secret))
+        )
+        if google_enabled:
             oauth2_providers["google"] = {
-                "client_id": settings.security.oauth2_google_client_id,
-                "client_secret": settings.security.oauth2_google_client_secret.get_secret_value(),
+                "client_id": google_client_id,
+                "client_secret": google_client_secret,
                 "redirect_uri": settings.security.oauth2_google_redirect_uri,
                 "authorization_url": "https://accounts.google.com/o/oauth2/v2/auth",
                 "token_url": "https://oauth2.googleapis.com/token",
